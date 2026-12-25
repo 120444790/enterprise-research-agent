@@ -1,24 +1,43 @@
-def test_root(client):
+from fastapi.testclient import TestClient
 
-    response = client.get("/")
+import app.main as main_module
 
-    assert response.status_code == 200
+from tests.fakes import FakeDatabase, FakeRedis
 
-    data = response.json()
+def test_health_endpoints(monkeypatch):
 
-    assert data["status"] == "running"
+    fake_database = FakeDatabase()
+    fake_redis = FakeRedis()
 
-
-def test_health(client):
-
-    response = client.get(
-        "/api/v1/health/"
+    monkeypatch.setattr(
+        main_module,
+        "create_database",
+        lambda settings: fake_database,
     )
 
-    assert response.status_code == 200
+    monkeypatch.setattr(
+        main_module,
+        "create_redis",
+        lambda settings: fake_redis,
+    )
 
-    data = response.json()
+    app = main_module.create_app()
 
-    assert data["success"] is True
+    with TestClient(app) as client:
 
-    assert data["status"] == "healthy"
+        live_response = client.get(
+            "/api/v1/health/live"
+        )
+
+        ready_response = client.get(
+            "/api/v1/health/ready"
+        )
+
+        assert live_response.status_code == 200
+        assert live_response.json()["status"] == "alive"
+
+        assert ready_response.status_code == 200
+        assert ready_response.json()["status"] == "ready"
+
+    assert fake_database.disposed is True
+    assert fake_redis.closed is True
